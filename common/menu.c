@@ -4,6 +4,7 @@
 #ifdef __SWITCH2__
 #include "../nx_main/nx_pointer.h"
 #include "../switch2/plugins.h"
+#include "../switch2/reload.h"
 #endif
 
 #ifndef __SWITCH__
@@ -122,7 +123,7 @@ void menuHandleMinusButton(void) {
 }
 
 #ifdef __SWITCH2__
-// Where the main menu's Plugins hint was last drawn.
+// Where the L button's hint was last drawn.
 static int s_pluginsLabel[4];
 
 void pluginMenuStartup(void) {
@@ -130,11 +131,19 @@ void pluginMenuStartup(void) {
     if (pluginsOpen()) hbmenu_state = HBMENU_PLUGIN_MENU;
 }
 
+void menuHandleLButton(void) {
+    if (hbmenu_state == HBMENU_PLUGIN_MENU) {
+        if (!menuIsMsgBoxOpen()) pluginsReloadHen();
+    } else {
+        pluginMenuStartup();
+    }
+}
+
 bool menuHandlePluginsTap(int x, int y) {
-    if (hbmenu_state != HBMENU_DEFAULT || x < s_pluginsLabel[0] || x > s_pluginsLabel[2] ||
+    if ((hbmenu_state != HBMENU_DEFAULT && hbmenu_state != HBMENU_PLUGIN_MENU) || x < s_pluginsLabel[0] || x > s_pluginsLabel[2] ||
         y < s_pluginsLabel[1] || y > s_pluginsLabel[3])
         return false;
-    pluginMenuStartup();
+    menuHandleLButton();
     return true;
 }
 #endif
@@ -840,16 +849,17 @@ void drawButtons(menu_s* menu, bool emptyDir, int *out_basePos) {
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonY];
         DrawTextFromLayoutRelative(ThemeLayoutId_ButtonY, basePos[0], basePos[1], layoutobj->posStart, basePos, themeCurrent.textColor, themeCurrent.buttonYText, 'l');
 #ifdef __SWITCH2__
-    // L Plugins, spaced as the buttons to its right. It does not use their
+    // L Plugins, or L Reload kaiHEN in the plugin menu, spaced as the buttons to its right. It does not use their
     // layout objects, which hold where they can be touched.
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonMText];
-    if (hbmenu_state == HBMENU_DEFAULT && layoutobj->visible) {
+    if (layoutobj->visible) {
+        const char* label = plugins ? "Reload kaiHEN" : "Plugins";
         const ThemeLayoutObject *glyphobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonM];
         const char* glyph = themeGlobalPreset == THEME_PRESET_DARK ? "\uE0A4" : "\uE0E4";
         int right = basePos[0] + layoutobj->posStart[0];
-        int text_x = GetTextXCoordinate(layoutobj->font, right, "Plugins", 'r');
+        int text_x = GetTextXCoordinate(layoutobj->font, right, label, 'r');
         int glyph_x = text_x + glyphobj->posStart[0];
-        DrawText(layoutobj->font, text_x, basePos[1], themeCurrent.textColor, "Plugins");
+        DrawText(layoutobj->font, text_x, basePos[1], themeCurrent.textColor, label);
         DrawText(glyphobj->font, glyph_x, basePos[1], themeCurrent.textColor, glyph);
         s_pluginsLabel[0] = glyph_x;
         s_pluginsLabel[1] = basePos[1] - 25;
@@ -984,7 +994,8 @@ void menuLoop(void) {
     #endif
 
 #ifdef __SWITCH2__
-    if (hbmenu_state == HBMENU_PLUGIN_MENU) pluginsUpdate();
+    if (reloadIsActive()) reloadUpdate();
+    else if (hbmenu_state == HBMENU_PLUGIN_MENU) pluginsUpdate();
 #endif
 
     memset(&netloader_state, 0, sizeof(netloader_state));

@@ -9,6 +9,7 @@
 #include "nx_pointer.h"
 #ifdef __SWITCH2__
 #include "../switch2/plugins.h"
+#include "../switch2/reload.h"
 #endif
 
 #ifdef __SWITCH2__
@@ -233,7 +234,7 @@ int main(int argc, char **argv)
     }
 
     #ifdef __SWITCH2__
-    if (error_screen || g_userExit) {
+    if (error_screen || g_userExit || reloadMustExit()) {
         __nx_applet_exit_mode = 1;
     }
     #endif
@@ -251,6 +252,7 @@ int main(int argc, char **argv)
 
 #ifdef __SWITCH2__
     pointerExit();
+    reloadExit();
     pluginsExit();
 #endif
 
@@ -282,6 +284,20 @@ bool menuUpdate(void) {
     u64 down = menuGetKeysDown();
     ThemeLayoutObject *layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListTiles];
     int entries_count = layoutobj->posEnd[0];
+
+#ifdef __SWITCH2__
+    // A reload takes no input. Once hbmenu has to close, anything closes it.
+    if (reloadIsActive()) {
+        HidTouchScreenState touch = {0};
+        hidGetTouchScreenStates(&touch, 1);
+        static bool touched;
+        bool tapped = touch.count && !touched;
+        touched = touch.count != 0;
+        bool pressed = tapped || (down & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus |
+                                               HidNpadButton_L | HidNpadButton_R));
+        return reloadMustExit() && pressed;
+    }
+#endif
 
     handleTouch(menu);
 #ifdef __SWITCH2__
@@ -326,7 +342,7 @@ bool menuUpdate(void) {
 #ifdef __SWITCH2__
     else if (down & HidNpadButton_L)
     {
-        pluginMenuStartup();
+        menuHandleLButton();
     }
 #endif
     else if (down & HidNpadButton_Plus)

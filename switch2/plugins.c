@@ -9,6 +9,7 @@
 #include <kaihen.h>
 
 #include "plugins.h"
+#include "reload.h"
 
 #define MAX_PLUGINS 128
 
@@ -644,6 +645,13 @@ void pluginsRefresh(void)
 //-----------------------------------------------------------------------------
 // Buttons
 //-----------------------------------------------------------------------------
+
+void pluginsReloadHen(void)
+{
+    if (!s_busy) {
+        reloadAsk(&s_hen);
+    }
+}
 
 void pluginsActivate(const menuEntry_s* me)
 {

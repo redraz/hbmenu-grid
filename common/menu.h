@@ -142,7 +142,9 @@ void menuListEnd(void);
 
 #ifdef __SWITCH2__
 void pluginMenuStartup(void);
-// A tap on the main menu's Plugins label. Returns false elsewhere.
+// Opens the plugin menu, or in it asks to reload kaiHEN.
+void menuHandleLButton(void);
+// A tap on the L button's hint. Returns false elsewhere.
 bool menuHandlePluginsTap(int x, int y);
 #endif
 

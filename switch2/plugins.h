@@ -16,6 +16,8 @@ bool pluginsOpen(void);
 void pluginsExit(void);
 void pluginsUpdate(void);
 void pluginsRefresh(void);
+// Asks to restart kaiHEN itself (reload.h).
+void pluginsReloadHen(void);
 
 //-----------------------------------------------------------------------------
 // Actions.
