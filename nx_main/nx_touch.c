@@ -71,8 +71,13 @@ void handleTap(menu_s* menu, int x1, int y1) {
         start_y+= layoutobj->posStart[1];
 
         if (x1 > start_x && x1 < end_x && y1 > start_y && y1 < end_y) {
-            // A confirmation box has its confirm choice on the left half.
-            if (menuIsConfirmMsgBoxOpen() && x1 < start_x + (int)currMsgBox.width / 2)
+            // A confirmation box has its confirm choice on one half.
+#ifdef __SWITCH2__
+            const bool on_confirm = x1 >= start_x + (int)currMsgBox.width / 2;
+#else
+            const bool on_confirm = x1 < start_x + (int)currMsgBox.width / 2;
+#endif
+            if (menuIsConfirmMsgBoxOpen() && on_confirm)
                 menuConfirmMsgBox();
             else
                 menuCloseMsgBox();

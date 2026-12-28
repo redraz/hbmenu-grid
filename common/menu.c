@@ -5,6 +5,7 @@
 #include "../nx_main/nx_pointer.h"
 #include "../switch2/plugins.h"
 #include "../switch2/reload.h"
+#include "../switch2/highlight.h"
 #endif
 
 #ifndef __SWITCH__
@@ -302,6 +303,57 @@ static void drawImageScaled(int x, int y, int width, int height, const uint8_t *
 static void drawIcon(int x, int y, int width, int height, const uint8_t *image, color_t color) {
     renderImage(image, x, y, width, height, RenderImageFormat_AlphaMask, color.abgr | 0xff000000u);
 }
+
+#define SHOWCASE_RADIUS 16
+
+// Draws the big icon with rounded corners, from a copy whose corners are cut away.
+static void drawImageRounded(int x, int y, int width, int height, const uint8_t *image, ImageMode mode) {
+    static uint8_t *source, *rounded;
+    static size_t copied;
+    static int rounded_width, rounded_height;
+
+    const int bpp = mode == IMAGE_MODE_RGB24 ? 3 : 4;
+    const size_t size = (size_t)width * height * bpp;
+
+    // The copy is remade when the pixels change: another entry's icon may reuse an address.
+    if (width != rounded_width || height != rounded_height || size != copied || memcmp(source, image, size) != 0) {
+        if (rounded) renderForgetImage(rounded);
+
+        uint8_t *new_source = realloc(source, size);
+        if (new_source) source = new_source;
+        uint8_t *new_rounded = realloc(rounded, (size_t)width * height * 4);
+        if (new_rounded) rounded = new_rounded;
+
+        if (!new_source || !new_rounded) {
+            copied = 0;
+            drawImage(x, y, width, height, image, mode);
+            return;
+        }
+
+        memcpy(source, image, size);
+        copied = size;
+        rounded_width = width;
+        rounded_height = height;
+
+        for (int py = 0; py < height; py++) {
+            for (int px = 0; px < width; px++) {
+                const uint8_t *from = &image[(py * width + px) * bpp];
+                uint8_t *to = &rounded[(py * width + px) * 4];
+
+                // Distance past the middle of the corner's arc, on each axis.
+                float dx = SHOWCASE_RADIUS - (px < width - 1 - px ? px : width - 1 - px) - 0.5f;
+                float dy = SHOWCASE_RADIUS - (py < height - 1 - py ? py : height - 1 - py) - 0.5f;
+                float alpha = 1.0f;
+                if (dx > 0 && dy > 0) alpha = clamp(SHOWCASE_RADIUS + 0.5f - hypotf(dx, dy), 0.0f, 1.0f);
+
+                memcpy(to, from, 3);
+                to[3] = (uint8_t)((bpp == 4 ? from[3] : 255) * alpha + 0.5f);
+            }
+        }
+    }
+
+    renderImage(rounded, x, y, width, height, RenderImageFormat_Rgba32, 0xffffffffu);
+}
 #else
 //Draws an RGB888 or RGBA8888 image.
 static void drawImage(int x, int y, int width, int height, const uint8_t *image, ImageMode mode) {
@@ -351,7 +403,6 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
     int end_y = start_y + layoutobj->size[1];
     int start_x = off_x;//(n / 2);
     int end_x = start_x + layoutobj->size[0];
-    int j;
 
     const uint8_t *smallimg = NULL;
     const uint8_t *largeimg = NULL;
@@ -359,15 +410,18 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
     char tmpstr[1024];
 
     int border_start_x, border_end_x;
-    int border_start_y, border_end_y;
-    color_t border_color = themeCurrent.borderColor;
 
     int shadow_start_y, shadow_y;
     int shadow_inset;
     color_t shadow_color;
     uint8_t shadow_alpha_base = 80;
-    float highlight_multiplier;
     int shadow_size = 4;
+
+#ifndef __SWITCH2__ // Switch 2 frames tiles after their contents, rounded
+    int j;
+    float highlight_multiplier;
+    int border_start_y, border_end_y;
+    color_t border_color = themeCurrent.borderColor;
 
     if (is_active) {
         highlight_multiplier = fmax(0.0, fabs(fmod(menuTimer, 1.0) - 0.5) / 0.5);
@@ -436,6 +490,7 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
             }
         }
     //}
+#endif
 
     for (y=start_y; y<end_y; y++) {
         for (x=start_x; x<end_x; x+=4) {
@@ -483,11 +538,20 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
 
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryIcon];
     if (is_active && largeimg && layoutobj->visible) {
+#ifdef __SWITCH2__
+        drawImageRounded(layoutobj->posStart[0], layoutobj->posStart[1], layoutobj->size[0], layoutobj->size[1], largeimg, iconmode);
+#else
         drawImage(layoutobj->posStart[0], layoutobj->posStart[1], layoutobj->size[0], layoutobj->size[1], largeimg, iconmode);
+#endif
 
         shadow_start_y = layoutobj->posStart[1]+layoutobj->size[1];
         border_start_x = layoutobj->posStart[0];
         border_end_x = layoutobj->posStart[0]+layoutobj->size[0];
+#ifdef __SWITCH2__
+        // The shadow lies under the straight part of the edge.
+        border_start_x += SHOWCASE_RADIUS;
+        border_end_x -= SHOWCASE_RADIUS;
+#endif
 
         for (shadow_y=shadow_start_y; shadow_y <shadow_start_y+shadow_size; shadow_y++) {
             for (x=border_start_x; x<border_end_x; x++) {
@@ -507,10 +571,18 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
         strptr = "";
 
     memset(tmpstr, 0, sizeof(tmpstr));
-    snprintf(tmpstr, sizeof(tmpstr)-1, "%s%s", strptr, me->name);
+    snprintf(tmpstr, sizeof(tmpstr)-1, "%s%s%s", strptr, *strptr ? " " : "", me->name);
 
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListName];
     DrawTextTruncate(layoutobj->font, start_x + layoutobj->posStart[0], start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, tmpstr, layoutobj->size[0], "...");
+
+#ifdef __SWITCH2__
+    // After the tile's contents, whose corners it rounds.
+    if (is_active)
+        highlightDraw(start_x, start_y, end_x - start_x, end_y - start_y);
+    else
+        highlightDrawFrame(start_x, start_y, end_x - start_x, end_y - start_y, themeCurrent.borderColor);
+#endif
 
     if (is_active) {
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryName];

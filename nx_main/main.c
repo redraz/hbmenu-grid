@@ -10,6 +10,7 @@
 #ifdef __SWITCH2__
 #include "../switch2/plugins.h"
 #include "../switch2/reload.h"
+#include "../switch2/dialog.h"
 #endif
 
 #ifdef __SWITCH2__
@@ -309,9 +310,21 @@ bool menuUpdate(void) {
     // A confirmation box takes only its two choices, and Plus to exit.
     if (menuIsConfirmMsgBoxOpen())
     {
+        bool cancel = down & HidNpadButton_B;
+#ifdef __SWITCH2__
+        if (down & HidNpadButton_AnyLeft)
+            dialogMoveFocus(-1);
+        else if (down & HidNpadButton_AnyRight)
+            dialogMoveFocus(1);
+        // A presses the button with the cursor.
+        if ((down & HidNpadButton_A) && dialogCancelFocused()) {
+            down &= ~HidNpadButton_A;
+            cancel = true;
+        }
+#endif
         if (down & HidNpadButton_A)
             menuHandleAButton();
-        else if (down & HidNpadButton_B)
+        else if (cancel)
             launchMenuBackTask();
         else if (down & HidNpadButton_Plus) {
             exitflag = 1;

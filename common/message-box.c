@@ -1,5 +1,8 @@
 #include "common.h"
 #include "message-box.h"
+#ifdef __SWITCH2__
+#include "../switch2/dialog.h"
+#endif
 
 MessageBox currMsgBox;
 
@@ -76,6 +79,12 @@ void drawMsgBoxBgToBuff(color_t *buff, int width, int height) {
 void menuDrawMsgBox() {
     if (!menuIsMsgBoxOpen())
         return;
+
+#ifdef __SWITCH2__
+    dialogDraw(&currMsgBox, msgboxNetloaderEnabled ? msgboxNetloaderText : NULL,
+               msgboxNetloaderEnabled && msgboxNetloaderProgressEnabled ? msgboxNetloaderProgress : -1);
+    return;
+#endif
 
     ThemeLayoutObject *layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MsgBoxSeparator];
     int off;
@@ -188,6 +197,9 @@ void menuCreateMsgBox(int width, int height, const char *text) {
         return;
 
     currMsgBox = (MessageBox) { width, height, NULL, new_text, NULL, NULL };
+#ifdef __SWITCH2__
+    dialogResetFocus();
+#endif
 
     currMsgBox.bg = malloc(currMsgBox.width*currMsgBox.height*4);
 
