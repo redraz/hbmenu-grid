@@ -145,7 +145,8 @@ void menuDrawMsgBox() {
 
     if (!msgboxNetloaderEnabled && currMsgBox.confirm) {
         char choice[128];
-        snprintf(choice, sizeof(choice), "%s %s", themeCurrent.buttonAText, textGetString(StrId_MsgBox_LaunchAnyway));
+        snprintf(choice, sizeof(choice), "%s %s", themeCurrent.buttonAText,
+                 currMsgBox.confirmLabel ? currMsgBox.confirmLabel : textGetString(StrId_MsgBox_LaunchAnyway));
         x = GetTextXCoordinate(interuimedium20, start_x + (currMsgBox.width / 4), choice, 'c');
         DrawText(interuimedium20, x, y, themeCurrent.textColor, choice);
         snprintf(choice, sizeof(choice), "%s %s", themeCurrent.buttonBText, textGetString(StrId_MsgBox_Cancel));
@@ -203,6 +204,10 @@ void menuCreateConfirmMsgBox(int width, int height, const char *text, void (*con
 
     currMsgBox.confirm = confirm;
     currMsgBox.confirmArg = arg;
+}
+
+void menuSetConfirmLabel(const char *label) {
+    currMsgBox.confirmLabel = label;
 }
 
 bool menuIsConfirmMsgBoxOpen(void) {

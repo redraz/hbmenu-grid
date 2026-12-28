@@ -15,3 +15,5 @@ struct touchInfo_s {
 
 void touchInit(void);
 void handleTouch(menu_s* menu);
+void handleTap(menu_s* menu, int x1, int y1);
+bool checkInsideTextLayoutObject(ThemeLayoutId id, int x, int y);

@@ -25,6 +25,7 @@ typedef enum
     ENTRY_TYPE_THEME,
     ENTRY_TYPE_FILEASSOC,
     ENTRY_TYPE_FILE_OTHER,
+    ENTRY_TYPE_PLUGIN,
 } MenuEntryType;
 
 typedef enum
@@ -80,6 +81,12 @@ struct menuEntry_s_tag
 
     bool starred;
 
+#ifdef __SWITCH2__
+    uint32_t plugin_state; // HenPluginState
+    bool plugin_on_sd;     // Its .nso is in the plugin folder.
+    bool plugin_changed;   // The .nso differs from the program that was started.
+#endif
+
     NacpStruct *nacp;
 };
 
@@ -123,6 +130,21 @@ void menuHandleAButton(void);
 void menuHandleXButton(void);
 
 bool menuIsNetloaderActive(void);
+
+// The buttons whose action depends on the menu that is shown.
+void menuHandleYButton(void);
+void menuHandleMinusButton(void);
+
+// Builds a new list in place of the current menu.
+void menuListBegin(const char* dirname);
+void menuListAdd(menuEntry_s* me);
+void menuListEnd(void);
+
+#ifdef __SWITCH2__
+void pluginMenuStartup(void);
+// A tap on the main menu's Plugins label. Returns false elsewhere.
+bool menuHandlePluginsTap(int x, int y);
+#endif
 
 #ifdef __cplusplus
 }

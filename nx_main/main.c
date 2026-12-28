@@ -6,6 +6,10 @@
 #include "../common/common.h"
 #include "nx_graphics.h"
 #include "nx_touch.h"
+#include "nx_pointer.h"
+#ifdef __SWITCH2__
+#include "../switch2/plugins.h"
+#endif
 
 #ifdef __SWITCH2__
 #include <switch2/runtime/dynlink.h>
@@ -44,6 +48,9 @@ u32 g_framebuf_width;
 PadState g_pad;
 PadRepeater g_pad_repeater;
 
+// The user pressed Plus to leave, rather than launching a program.
+static bool g_userExit;
+
 bool menuUpdateErrorScreen(void);
 
 #ifdef PERF_LOG
@@ -74,6 +81,9 @@ int main(int argc, char **argv)
     padRepeaterInitialize(&g_pad_repeater, 20, 10);
     hidSetNpadHandheldActivationMode(HidNpadHandheldActivationMode_Single);
     touchInit();
+#ifdef __SWITCH2__
+    pointerInit();
+#endif
 
     memset(errormsg, 0, sizeof(errormsg));
 
@@ -185,6 +195,9 @@ int main(int argc, char **argv)
     {
         // Scan the gamepad. This should be done once for each frame
         padUpdate(&g_pad);
+#ifdef __SWITCH2__
+        pointerUpdate(&g_pad);
+#endif
         padRepeaterUpdate(&g_pad_repeater, padGetButtons(&g_pad) & (
             HidNpadButton_AnyLeft | HidNpadButton_AnyUp | HidNpadButton_AnyRight | HidNpadButton_AnyDown | HidNpadButton_ZL | HidNpadButton_ZR
         ));
@@ -199,6 +212,9 @@ int main(int argc, char **argv)
             memset(g_framebuf, 237, g_framebuf_width * FB_HEIGHT);
             #endif
             menuLoop();
+#ifdef __SWITCH2__
+            pointerDraw();
+#endif
         }
         else {
             if (menuUpdateErrorScreen()) break;
@@ -216,17 +232,27 @@ int main(int argc, char **argv)
         }
     }
 
+    #ifdef __SWITCH2__
+    if (error_screen || g_userExit) {
+        __nx_applet_exit_mode = 1;
+    }
+    #endif
+
     if (!error_screen) {
         graphicsExit();
     }
     else {
         consoleExit(NULL);
-        __nx_applet_exit_mode = 1;
     }
 
     #ifdef ENABLE_AUDIO
     audio_exit();
     #endif
+
+#ifdef __SWITCH2__
+    pointerExit();
+    pluginsExit();
+#endif
 
     fontExit();
     launchExit();
@@ -258,6 +284,11 @@ bool menuUpdate(void) {
     int entries_count = layoutobj->posEnd[0];
 
     handleTouch(menu);
+#ifdef __SWITCH2__
+    down &= ~pointerCapturedKeys(menu);
+    pointerHandle(menu, &g_pad, down);
+    menu = menuGetCurrent();
+#endif
 
     // A confirmation box takes only its two choices, and Plus to exit.
     if (menuIsConfirmMsgBoxOpen())
@@ -266,14 +297,16 @@ bool menuUpdate(void) {
             menuHandleAButton();
         else if (down & HidNpadButton_B)
             launchMenuBackTask();
-        else if (down & HidNpadButton_Plus)
+        else if (down & HidNpadButton_Plus) {
             exitflag = 1;
+            g_userExit = 1;
+        }
         return exitflag;
     }
 
     if (down & HidNpadButton_Y)
     {
-        launchMenuNetloaderTask();
+        menuHandleYButton();
     }
     else if (down & HidNpadButton_X)
     {
@@ -288,11 +321,17 @@ bool menuUpdate(void) {
         launchMenuBackTask();
     }
     else if(down & HidNpadButton_Minus){
-        themeMenuStartup();
+        menuHandleMinusButton();
     }
+#ifdef __SWITCH2__
+    else if (down & HidNpadButton_L)
+    {
+        pluginMenuStartup();
+    }
+#endif
     else if (down & HidNpadButton_Plus)
     {
-        exitflag = 1;
+        exitflag = g_userExit = 1;
     }
     else if (menu->nEntries > 0)
     {

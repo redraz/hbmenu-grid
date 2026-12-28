@@ -48,11 +48,70 @@ void handleTappingOnOpenLaunch(menu_s* menu) {
     }
 }
 
-static inline bool checkInsideTextLayoutObject(ThemeLayoutId id, int x, int y) {
+bool checkInsideTextLayoutObject(ThemeLayoutId id, int x, int y) {
     ThemeLayoutObject *layoutobj = &themeCurrent.layoutObjects[id];
     if (!layoutobj->visible) return false;
 
     return x > layoutobj->posFinal[0] && x < layoutobj->posFinal[0]+(layoutobj->touchSize[0] ? layoutobj->touchSize[0] : layoutobj->textSize[0]) && y > layoutobj->posFinal[1]-layoutobj->touchSize[1] && y < layoutobj->posFinal[1];
+}
+
+// A tap, or a mouse click, at (x1, y1).
+void handleTap(menu_s* menu, int x1, int y1) {
+    ThemeLayoutObject *layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
+
+    if (menuIsNetloaderActive()) return;
+
+    if (menuIsMsgBoxOpen()) {
+        layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MsgBoxSeparator];
+        MessageBox currMsgBox = menuGetCurrentMsgBox();
+        int start_x = 1280 / 2 - currMsgBox.width / 2;
+        int start_y = (720 / 2 - currMsgBox.height / 2) + currMsgBox.height;
+        int end_x = start_x + currMsgBox.width;
+        int end_y = start_y;
+        start_y+= layoutobj->posStart[1];
+
+        if (x1 > start_x && x1 < end_x && y1 > start_y && y1 < end_y) {
+            // A confirmation box has its confirm choice on the left half.
+            if (menuIsConfirmMsgBoxOpen() && x1 < start_x + (int)currMsgBox.width / 2)
+                menuConfirmMsgBox();
+            else
+                menuCloseMsgBox();
+        }
+    } else {
+#ifdef __SWITCH2__
+        if (menuHandlePluginsTap(x1, y1)) return;
+#endif
+        // App Icons
+        if (y1 > layoutobj->posStart[1] && y1 < layoutobj->posStart[1]+layoutobj->size[1]) {
+            handleTappingOnApp(menu, x1);
+        }
+        else if (checkInsideTextLayoutObject(ThemeLayoutId_ButtonY, x1, y1) || checkInsideTextLayoutObject(ThemeLayoutId_ButtonYText, x1, y1)) {
+            menuHandleYButton();
+        }
+        else if (checkInsideTextLayoutObject(ThemeLayoutId_ButtonM, x1, y1) || checkInsideTextLayoutObject(ThemeLayoutId_ButtonMText, x1, y1)) {
+            menuHandleMinusButton();
+        }
+        // Bottom Buttons
+        else {
+            // Back Button
+            if (checkInsideTextLayoutObject(ThemeLayoutId_ButtonB, x1, y1) || checkInsideTextLayoutObject(ThemeLayoutId_ButtonBText, x1, y1)) {
+                launchMenuBackTask();
+            }
+            // Open/Launch Button
+            else if (menu->nEntries != 0 && (checkInsideTextLayoutObject(ThemeLayoutId_ButtonA, x1, y1) || checkInsideTextLayoutObject(ThemeLayoutId_ButtonAText, x1, y1))) {
+                handleTappingOnOpenLaunch(menu);
+            }
+            // Star Button
+            else if (menu->nEntries != 0) {
+                int i;
+                menuEntry_s* me;
+                for (i = 0, me = menu->firstEntry; i != menu->curEntry; i ++, me = me->next);
+                if (me->type != ENTRY_TYPE_THEME && (checkInsideTextLayoutObject(ThemeLayoutId_ButtonX, x1, y1) || checkInsideTextLayoutObject(ThemeLayoutId_ButtonXText, x1, y1))) {
+                    menuHandleXButton();
+                }
+            }
+        }
+    }
 }
 
 void handleTouch(menu_s* menu) {
@@ -104,47 +163,11 @@ void handleTouch(menu_s* menu) {
 
         bool netloader_active = menuIsNetloaderActive();
 
-        if (menuIsMsgBoxOpen() && !netloader_active) {
-            layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MsgBoxSeparator];
-            MessageBox currMsgBox = menuGetCurrentMsgBox();
-            int start_x = 1280 / 2 - currMsgBox.width / 2;
-            int start_y = (720 / 2 - currMsgBox.height / 2) + currMsgBox.height;
-            int end_x = start_x + currMsgBox.width;
-            int end_y = start_y;
-            start_y+= layoutobj->posStart[1];
-
-            if (x1 > start_x && x1 < end_x && y1 > start_y && y1 < end_y && touchInfo.isTap) {
-                // A confirmation box has its confirm choice on the left half.
-                if (menuIsConfirmMsgBoxOpen() && x1 < start_x + (int)currMsgBox.width / 2)
-                    menuConfirmMsgBox();
-                else
-                    menuCloseMsgBox();
-            }
-        } else if (touchInfo.isTap && !netloader_active) {
-            // App Icons
-            if (y1 > layoutobj->posStart[1] && y1 < layoutobj->posStart[1]+layoutobj->size[1]) {
-                handleTappingOnApp(menu, touchInfo.prevTouch.x);
-            }
-            // Bottom Buttons
-            else {
-                // Back Button
-                if (checkInsideTextLayoutObject(ThemeLayoutId_ButtonB, x1, y1) || checkInsideTextLayoutObject(ThemeLayoutId_ButtonBText, x1, y1)) {
-                    launchMenuBackTask();
-                }
-                // Open/Launch Button
-                else if (menu->nEntries != 0 && (checkInsideTextLayoutObject(ThemeLayoutId_ButtonA, x1, y1) || checkInsideTextLayoutObject(ThemeLayoutId_ButtonAText, x1, y1))) {
-                    handleTappingOnOpenLaunch(menu);
-                }
-                // Star Button
-                else if (menu->nEntries != 0) {
-                    int i;
-                    menuEntry_s* me;
-                    for (i = 0, me = menu->firstEntry; i != menu->curEntry; i ++, me = me->next);
-                    if (me->type != ENTRY_TYPE_THEME && (checkInsideTextLayoutObject(ThemeLayoutId_ButtonX, x1, y1) || checkInsideTextLayoutObject(ThemeLayoutId_ButtonXText, x1, y1))) {
-                        menuHandleXButton();
-                    }
-                }
-            }
+        if (touchInfo.isTap) {
+            handleTap(menu, x1, y1);
+        }
+        // A message box takes no swipes.
+        else if (menuIsMsgBoxOpen() && !netloader_active) {
         }
         // Vertical Swipe
         else if (abs(x1 - x2) < VERTICAL_SWIPE_HORIZONTAL_PLAY && distance(x1, y1, x2, y2) > VERTICAL_SWIPE_MINIMUM_DISTANCE) {

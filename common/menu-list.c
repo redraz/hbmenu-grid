@@ -143,6 +143,20 @@ void menuReorder (void) {
     menuClear();
 }
 
+void menuListBegin(const char* dirname) {
+    menuClear();
+    snprintf(s_menu[!s_curMenu].dirname, sizeof(s_menu[0].dirname), "%s", dirname);
+}
+
+void menuListAdd(menuEntry_s* me) {
+    menuAddEntry(me);
+}
+
+void menuListEnd(void) {
+    s_curMenu = !s_curMenu;
+    menuClear();
+}
+
 int menuScan(const char* target) {
     int pos;
     char dirsep[8];

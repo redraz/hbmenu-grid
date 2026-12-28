@@ -13,6 +13,7 @@ Programs not built with the Switch 2 devkit show a warning before they start.
 - **Native resolution, up to 4K at 60 fps.** The menu renders at the
   console's output resolution and refresh rate: 1080p handheld, and the TV's
   resolution docked, up to **3840 × 2160 at 60 fps**.
+- **Joy-Con 2 mouse mode.** Pretty self explanitory
 
 ## Build
 

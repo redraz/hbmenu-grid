@@ -266,6 +266,7 @@ void themeStartup(ThemePreset preset) {
                 .visible = true,
                 .posType = true,
                 .posStart = {-36, 0},
+                .touchSize = {36, 25},
                 .font = fontscale7,
             },
 
@@ -273,6 +274,7 @@ void themeStartup(ThemePreset preset) {
                 .visible = true,
                 .posType = true,
                 .posStart = {-32, 0},
+                .touchSize = {0, 25},
                 .font = interuiregular18,
             },
 
@@ -280,6 +282,7 @@ void themeStartup(ThemePreset preset) {
                 .visible = true,
                 .posType = true,
                 .posStart = {-36, 0},
+                .touchSize = {36, 25},
                 .font = fontscale7,
             },
 
@@ -287,6 +290,7 @@ void themeStartup(ThemePreset preset) {
                 .visible = true,
                 .posType = true,
                 .posStart = {-32, 0},
+                .touchSize = {0, 25},
                 .font = interuiregular18,
             },
 

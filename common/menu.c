@@ -1,6 +1,10 @@
 #include <time.h>
 #include "common.h"
 #include "netloader.h"
+#ifdef __SWITCH2__
+#include "../nx_main/nx_pointer.h"
+#include "../switch2/plugins.h"
+#endif
 
 #ifndef __SWITCH__
 #include "switch/runtime/nxlink.h"
@@ -33,6 +37,12 @@ static void launchMenuEntryConfirmed(void* arg) {
 
 void launchMenuEntryTask(menuEntry_s* arg) {
     menuEntry_s* me = arg;
+#ifdef __SWITCH2__
+    if (me->type == ENTRY_TYPE_PLUGIN) {
+        pluginsActivate(me);
+        return;
+    }
+#endif
     if (me->type == ENTRY_TYPE_FOLDER)
         menuScan(me->path);
         //changeDirTask(me->path);
@@ -80,7 +90,54 @@ static enum
     HBMENU_NETLOADER_ERROR,
     HBMENU_NETLOADER_SUCCESS,
     HBMENU_THEME_MENU,
+    HBMENU_PLUGIN_MENU,
 } hbmenu_state = HBMENU_DEFAULT;
+
+static menuEntry_s* currentEntry(void) {
+    menu_s* menu = menuGetCurrent();
+    menuEntry_s* me = menu->firstEntry;
+    for (int i = 0; me && i < menu->curEntry; i++) me = me->next;
+    return me;
+}
+
+void menuHandleYButton(void) {
+#ifdef __SWITCH2__
+    if (hbmenu_state == HBMENU_PLUGIN_MENU) {
+        pluginsRefresh();
+        return;
+    }
+#endif
+    launchMenuNetloaderTask();
+}
+
+void menuHandleMinusButton(void) {
+#ifdef __SWITCH2__
+    if (hbmenu_state == HBMENU_PLUGIN_MENU) {
+        menuEntry_s* me = currentEntry();
+        if (me) pluginsForceStop(me);
+        return;
+    }
+#endif
+    themeMenuStartup();
+}
+
+#ifdef __SWITCH2__
+// Where the main menu's Plugins hint was last drawn.
+static int s_pluginsLabel[4];
+
+void pluginMenuStartup(void) {
+    if (hbmenu_state != HBMENU_DEFAULT || menuIsMsgBoxOpen()) return;
+    if (pluginsOpen()) hbmenu_state = HBMENU_PLUGIN_MENU;
+}
+
+bool menuHandlePluginsTap(int x, int y) {
+    if (hbmenu_state != HBMENU_DEFAULT || x < s_pluginsLabel[0] || x > s_pluginsLabel[2] ||
+        y < s_pluginsLabel[1] || y > s_pluginsLabel[3])
+        return false;
+    pluginMenuStartup();
+    return true;
+}
+#endif
 
 void launchMenuNetloaderTask() {
     if(hbmenu_state == HBMENU_DEFAULT)
@@ -96,7 +153,7 @@ void launchMenuBackTask() {
     if(hbmenu_state == HBMENU_NETLOADER_ACTIVE) {
         netloaderSignalExit();
     }
-    else if(hbmenu_state == HBMENU_THEME_MENU) {
+    else if(hbmenu_state == HBMENU_THEME_MENU || hbmenu_state == HBMENU_PLUGIN_MENU) {
         hbmenu_state = HBMENU_DEFAULT;
         menuScan(rootPath);
     }
@@ -115,7 +172,7 @@ void menuHandleAButton(void) {
     else if (hbmenu_state != HBMENU_NETLOADER_ACTIVE && menuIsMsgBoxOpen()) {
         menuCloseMsgBox();
     }
-    else if (menu->nEntries > 0 && (hbmenu_state == HBMENU_DEFAULT || hbmenu_state == HBMENU_THEME_MENU))
+    else if (menu->nEntries > 0 && (hbmenu_state == HBMENU_DEFAULT || hbmenu_state == HBMENU_THEME_MENU || hbmenu_state == HBMENU_PLUGIN_MENU))
     {
         int i;
         menuEntry_s* me;
@@ -127,6 +184,14 @@ void menuHandleAButton(void) {
 
 void menuHandleXButton(void) {
     menu_s* menu = menuGetCurrent();
+
+#ifdef __SWITCH2__
+    if (hbmenu_state == HBMENU_PLUGIN_MENU) {
+        menuEntry_s* me = currentEntry();
+        if (me) pluginsStop(me);
+        return;
+    }
+#endif
 
     if (menu->nEntries > 0 && hbmenu_state == HBMENU_DEFAULT) {
         int i;
@@ -427,7 +492,7 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
         }
     }
 
-    if (me->type != ENTRY_TYPE_THEME)
+    if (me->type != ENTRY_TYPE_THEME && me->type != ENTRY_TYPE_PLUGIN)
         strptr = me->starred ? themeCurrent.labelStarOnText : "";
     else
         strptr = "";
@@ -442,7 +507,14 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryName];
         if (layoutobj->visible) DrawTextTruncate(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, tmpstr, layoutobj->size[0], "...");
 
-        if (me->type != ENTRY_TYPE_FOLDER) {
+#ifdef __SWITCH2__
+        if (me->type == ENTRY_TYPE_PLUGIN) {
+            layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryAuthor];
+            if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, pluginsStateText(me));
+        }
+#endif
+
+        if (me->type != ENTRY_TYPE_FOLDER && me->type != ENTRY_TYPE_PLUGIN) {
             memset(tmpstr, 0, sizeof(tmpstr));
             snprintf(tmpstr, sizeof(tmpstr)-1, "%s: %s", textGetString(StrId_AppInfo_Author), me->author);
             layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryAuthor];
@@ -760,14 +832,34 @@ void drawButtons(menu_s* menu, bool emptyDir, int *out_basePos) {
         DrawTextFromLayoutRelative(ThemeLayoutId_ButtonB, basePos[0], basePos[1], layoutobj->posStart, basePos, themeCurrent.textColor, themeCurrent.buttonBText, 'l');
     }
 
-    if(hbmenu_state == HBMENU_DEFAULT)
+    if(hbmenu_state == HBMENU_DEFAULT || hbmenu_state == HBMENU_PLUGIN_MENU)
     {
+        bool plugins = hbmenu_state == HBMENU_PLUGIN_MENU;
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonYText];
-        DrawTextFromLayoutRelative(ThemeLayoutId_ButtonYText, basePos[0], basePos[1], layoutobj->posStart, basePos, themeCurrent.textColor, textGetString(StrId_NetLoader), 'r');
+        DrawTextFromLayoutRelative(ThemeLayoutId_ButtonYText, basePos[0], basePos[1], layoutobj->posStart, basePos, themeCurrent.textColor, plugins ? "Refresh" : textGetString(StrId_NetLoader), 'r');
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonY];
         DrawTextFromLayoutRelative(ThemeLayoutId_ButtonY, basePos[0], basePos[1], layoutobj->posStart, basePos, themeCurrent.textColor, themeCurrent.buttonYText, 'l');
+#ifdef __SWITCH2__
+    // L Plugins, spaced as the buttons to its right. It does not use their
+    // layout objects, which hold where they can be touched.
+    layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonMText];
+    if (hbmenu_state == HBMENU_DEFAULT && layoutobj->visible) {
+        const ThemeLayoutObject *glyphobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonM];
+        const char* glyph = themeGlobalPreset == THEME_PRESET_DARK ? "\uE0A4" : "\uE0E4";
+        int right = basePos[0] + layoutobj->posStart[0];
+        int text_x = GetTextXCoordinate(layoutobj->font, right, "Plugins", 'r');
+        int glyph_x = text_x + glyphobj->posStart[0];
+        DrawText(layoutobj->font, text_x, basePos[1], themeCurrent.textColor, "Plugins");
+        DrawText(glyphobj->font, glyph_x, basePos[1], themeCurrent.textColor, glyph);
+        s_pluginsLabel[0] = glyph_x;
+        s_pluginsLabel[1] = basePos[1] - 25;
+        s_pluginsLabel[2] = right;
+        s_pluginsLabel[3] = basePos[1];
+        basePos[0] = glyph_x;
+    }
+#endif
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonMText];
-        DrawTextFromLayoutRelative(ThemeLayoutId_ButtonMText, basePos[0], basePos[1], layoutobj->posStart, basePos, themeCurrent.textColor, textGetString(StrId_ThemeMenu), 'r');
+        DrawTextFromLayoutRelative(ThemeLayoutId_ButtonMText, basePos[0], basePos[1], layoutobj->posStart, basePos, themeCurrent.textColor, plugins ? "Force stop" : textGetString(StrId_ThemeMenu), 'r');
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonM];
         DrawTextFromLayoutRelative(ThemeLayoutId_ButtonM, basePos[0], basePos[1], layoutobj->posStart, basePos, themeCurrent.textColor, themeCurrent.buttonMText, 'l');
     }
@@ -891,6 +983,10 @@ void menuLoop(void) {
     DrawTextFromLayout(ThemeLayoutId_LogInfo, themeCurrent.textColor, tmpstr);
     #endif
 
+#ifdef __SWITCH2__
+    if (hbmenu_state == HBMENU_PLUGIN_MENU) pluginsUpdate();
+#endif
+
     memset(&netloader_state, 0, sizeof(netloader_state));
     netloaderGetState(&netloader_state);
 
@@ -929,7 +1025,8 @@ void menuLoop(void) {
                 launchMenuEntryTask(netloader_state.me);
             }
         } else {
-            DrawTextFromLayout(ThemeLayoutId_InfoMsg, themeCurrent.textColor, textGetString(StrId_NoAppsFound_Msg));
+            DrawTextFromLayout(ThemeLayoutId_InfoMsg, themeCurrent.textColor,
+                               hbmenu_state == HBMENU_PLUGIN_MENU ? "No plugins in /kaihen/plugins." : textGetString(StrId_NoAppsFound_Msg));
         }
         drawButtons(menu, true, curPos);
     }
@@ -941,7 +1038,14 @@ void menuLoop(void) {
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
 
         // Gentle Realign only when not manually moving
-        if (menu->slideSpeed == 0) {
+        bool hold_list = false;
+#ifdef __SWITCH2__
+        hold_list = pointerHoldsList(menu);
+#endif
+        if (menu->slideSpeed == 0 && hold_list) {
+            v = 0;
+        }
+        else if (menu->slideSpeed == 0) {
             if (menu->nEntries > entries_count) {
                 int wanted_x = clamp(-menu->curEntry * layoutobj->posEnd[0], -(menu->nEntries - entries_count) * layoutobj->posEnd[0], 0);
                 menu->xPos += v;
@@ -968,7 +1072,7 @@ void menuLoop(void) {
                 menu->slideSpeed = 0;
             }
 
-            menu->curEntry = clamp(roundf(-((float) menu->xPos / layoutobj->posEnd[0])), 0, menu->nEntries);
+            menu->curEntry = clamp(roundf(-((float) menu->xPos / layoutobj->posEnd[0])), 0, menu->nEntries - 1);
         }
 
         menuEntry_s *active_entry = NULL;
@@ -1016,6 +1120,10 @@ void menuLoop(void) {
                 buttonstr = textGetString(StrId_Actions_Launch);
             else
                 buttonstr = textGetString(StrId_Actions_Open);
+#ifdef __SWITCH2__
+            if (active_entry->type == ENTRY_TYPE_PLUGIN)
+                buttonstr = pluginsIsStopped(active_entry) ? "Start" : "Restart";
+#endif
 
             layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_ButtonAText];
             DrawTextFromLayoutRelative(ThemeLayoutId_ButtonAText, curPos[0], curPos[1], layoutobj->posStart, curPos, themeCurrent.textColor, buttonstr, 'l');
@@ -1027,7 +1135,9 @@ void menuLoop(void) {
 
         if (active_entry && active_entry->type != ENTRY_TYPE_THEME) {
             const char *buttonstr = "";
-            if (active_entry->starred)
+            if (active_entry->type == ENTRY_TYPE_PLUGIN)
+                buttonstr = "Stop";
+            else if (active_entry->starred)
                 buttonstr = textGetString(StrId_Actions_Unstar);
             else
                 buttonstr = textGetString(StrId_Actions_Star);
@@ -1040,8 +1150,19 @@ void menuLoop(void) {
 
     }
 
+#ifdef __SWITCH2__
+    // The plugin menu's messages.
+    layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryRecompileWarning];
+    if (hbmenu_state == HBMENU_PLUGIN_MENU && layoutobj->visible)
+        DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, pluginsMessage());
+#endif
+
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuPath];
-    if (layoutobj->visible) DrawTextTruncate(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, menu->dirname, layoutobj->size[0], "...");
+    if (layoutobj->visible) {
+        int path_width = curPos[0] - 16 - layoutobj->posStart[0];
+        if (path_width <= 0 || path_width > layoutobj->size[0]) path_width = layoutobj->size[0];
+        DrawTextTruncate(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, menu->dirname, path_width, "...");
+    }
 
     menuDrawMsgBox();
 }
