@@ -44,9 +44,24 @@ struct menu_s_tag
     int curEntry;
     int xPos;
     int slideSpeed;
+    int gridTop;
 
     char dirname[PATH_MAX+1];
 };
+
+typedef struct {
+    int cols;
+    int rows;
+    int x;
+    int y;
+    int stepX;
+    int stepY;
+    int width;
+    int height;
+} MenuGrid;
+
+bool menuGridGet(MenuGrid *grid);
+int menuGridHit(menu_s *menu, const MenuGrid *grid, int px, int py);
 
 typedef struct
 {

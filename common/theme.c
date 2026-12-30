@@ -2,6 +2,9 @@
 #include <physfs.h>
 
 theme_t themeCurrent;
+int themeGridAuthorShift;
+int themeGridVersionShift;
+int themeGridWarningShift;
 ThemePreset themeGlobalPreset;
 
 bool colorFromSetting(config_setting_t *rgba, color_t *col) {
@@ -76,7 +79,11 @@ bool assetObjectFromSetting(config_setting_t *asset_setting, AssetId id, ThemeLa
     if (!intElemFromSetting(config_setting_lookup(asset_setting, "imageSize"), imageSize, 2))
         return false;
 
+    #ifdef __SWITCH2__
+    if (imageSize[0] <= 0 || imageSize[1] <= 0 || imageSize[0] > 1920 || imageSize[1] > 1080)
+    #else
     if (imageSize[0] <= 0 || imageSize[1] <= 0 || imageSize[0] > 1280 || imageSize[1] > 720)
+    #endif
         return false;
 
     if (layoutobj && (imageSize[0] != layoutobj->imageSize[0] || imageSize[1] != layoutobj->imageSize[1]))
@@ -90,6 +97,9 @@ bool assetObjectFromSetting(config_setting_t *asset_setting, AssetId id, ThemeLa
 
 void themeStartup(ThemePreset preset) {
     themeGlobalPreset = preset;
+    themeGridAuthorShift = 0;
+    themeGridVersionShift = 0;
+    themeGridWarningShift = 0;
     theme_t themeLight = (theme_t) {
         .textColor = MakeColor(0, 0, 0, 255),
         .attentionTextColor = MakeColor(255, 0, 0, 255),
@@ -305,7 +315,7 @@ void themeStartup(ThemePreset preset) {
             [ThemeLayoutId_ButtonXText] = {
                 .visible = true,
                 .posType = true,
-                .posStart = {-40 + 8, 0},
+                .posStart = {-32, 0},
                 .touchSize = {0, 25},
                 .font = interuiregular18,
             },
@@ -577,6 +587,12 @@ void themeStartup(ThemePreset preset) {
         memcpy(themeCurrent.layoutObjects, themeCommon.layoutObjects, sizeof(themeCommon.layoutObjects));
 
         layout = config_lookup(&cfg, "layout");
+        bool gridIconPosConfigured = false;
+        bool gridNamePosConfigured = false;
+        bool gridNameSizeConfigured = false;
+        bool gridAuthorPosConfigured = false;
+        bool gridVersionPosConfigured = false;
+        bool gridWarningPosConfigured = false;
 
         if (layout != NULL) {
             layoutObjectFromSetting(config_setting_lookup(layout, "logo"), &themeCurrent.layoutObjects[ThemeLayoutId_Logo], true);
@@ -613,11 +629,43 @@ void themeStartup(ThemePreset preset) {
             layoutObjectFromSetting(config_setting_lookup(layout, "menuListTiles"), &themeCurrent.layoutObjects[ThemeLayoutId_MenuListTiles], false);
             layoutObjectFromSetting(config_setting_lookup(layout, "menuListIcon"), &themeCurrent.layoutObjects[ThemeLayoutId_MenuListIcon], false);
             layoutObjectFromSetting(config_setting_lookup(layout, "menuListName"), &themeCurrent.layoutObjects[ThemeLayoutId_MenuListName], false);
+            config_setting_t *iconSetting = config_setting_lookup(layout, "menuActiveEntryIcon");
+            config_setting_t *nameSetting = config_setting_lookup(layout, "menuActiveEntryName");
+            config_setting_t *authorSetting = config_setting_lookup(layout, "menuActiveEntryAuthor");
+            config_setting_t *versionSetting = config_setting_lookup(layout, "menuActiveEntryVersion");
+            config_setting_t *warningSetting = config_setting_lookup(layout, "menuActiveEntryRecompileWarning");
+            gridIconPosConfigured = iconSetting && config_setting_lookup(iconSetting, "posStart") != NULL;
+            gridNamePosConfigured = nameSetting && config_setting_lookup(nameSetting, "posStart") != NULL;
+            gridNameSizeConfigured = nameSetting && config_setting_lookup(nameSetting, "size") != NULL;
+            gridAuthorPosConfigured = authorSetting && config_setting_lookup(authorSetting, "posStart") != NULL;
+            gridVersionPosConfigured = versionSetting && config_setting_lookup(versionSetting, "posStart") != NULL;
+            gridWarningPosConfigured = warningSetting && config_setting_lookup(warningSetting, "posStart") != NULL;
             layoutObjectFromSetting(config_setting_lookup(layout, "menuActiveEntryIcon"), &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryIcon], false);
             layoutObjectFromSetting(config_setting_lookup(layout, "menuActiveEntryName"), &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryName], false);
             layoutObjectFromSetting(config_setting_lookup(layout, "menuActiveEntryAuthor"), &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryAuthor], false);
             layoutObjectFromSetting(config_setting_lookup(layout, "menuActiveEntryVersion"), &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryVersion], false);
             layoutObjectFromSetting(config_setting_lookup(layout, "menuActiveEntryRecompileWarning"), &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryRecompileWarning], false);
+
+            config_setting_t *gridPreview = config_setting_lookup(layout, "gridPreview");
+            if (gridPreview) {
+                config_setting_lookup_int(gridPreview, "authorShift", &themeGridAuthorShift);
+                config_setting_lookup_int(gridPreview, "versionShift", &themeGridVersionShift);
+                config_setting_lookup_int(gridPreview, "warningShift", &themeGridWarningShift);
+            }
+        }
+
+        if (themeCurrent.layoutObjects[ThemeLayoutId_MenuListTiles].posEnd[1] >= 2) {
+            ThemeLayoutObject *icon = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryIcon];
+            ThemeLayoutObject *name = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryName];
+            ThemeLayoutObject *author = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryAuthor];
+            ThemeLayoutObject *version = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryVersion];
+            ThemeLayoutObject *warning = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryRecompileWarning];
+            if (!gridIconPosConfigured) icon->posStart[0] = 820, icon->posStart[1] = 118;
+            if (!gridNamePosConfigured) name->posStart[0] = 820, name->posStart[1] = 420;
+            if (!gridNameSizeConfigured) name->size[0] = 400;
+            if (!gridAuthorPosConfigured) author->posStart[0] = 820, author->posStart[1] = 455, themeGridAuthorShift = 40;
+            if (!gridVersionPosConfigured) version->posStart[0] = 820, version->posStart[1] = 479, themeGridVersionShift = 40;
+            if (!gridWarningPosConfigured) warning->posStart[0] = 820, warning->posStart[1] = 515, themeGridWarningShift = 40;
         }
 
         if (is_archive) assets = config_lookup(&cfg, "assets");

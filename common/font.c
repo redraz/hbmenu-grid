@@ -433,6 +433,70 @@ void DrawTextFromLayoutRelative(ThemeLayoutId id, int base_x, int base_y, int *i
 
 void DrawTextTruncate(u32 font, uint32_t x, uint32_t y, color_t clr, const char* text, uint32_t max_width, const char* end_text)
 {
+    if (!text || !end_text || max_width == 0) {
+        DrawText(font, x, y, clr, text ? text : "");
+        return;
+    }
+
+    uint32_t width, height;
+    GetTextDimensions(font, text, &width, &height);
+    if (width <= max_width) {
+        DrawText(font, x, y, clr, text);
+        return;
+    }
+
+    uint32_t end_width;
+    GetTextDimensions(font, end_text, &end_width, &height);
+    if (end_width >= max_width) {
+        DrawText(font, x, y, clr, end_text);
+        return;
+    }
+
+    size_t text_len = strlen(text);
+    size_t best = 0;
+    for (size_t i = 1; i <= text_len; i++) {
+        if (i < text_len && ((unsigned char)text[i] & 0xC0) == 0x80)
+            continue;
+        char *prefix = malloc(i + 1);
+        if (!prefix)
+            break;
+        memcpy(prefix, text, i);
+        prefix[i] = 0;
+        GetTextDimensions(font, prefix, &width, &height);
+        free(prefix);
+        if (width + end_width <= max_width)
+            best = i;
+        else
+            break;
+    }
+
+    while (best > 0 && (text[best - 1] == ' ' || text[best - 1] == '\t'))
+        best--;
+
+    size_t end_len = strlen(end_text);
+    char *out = malloc(best + end_len + 1);
+    if (!out) {
+        DrawText(font, x, y, clr, end_text);
+        return;
+    }
+    memcpy(out, text, best);
+    memcpy(out + best, end_text, end_len + 1);
+    GetTextDimensions(font, out, &width, &height);
+    uint32_t safety_limit = max_width > 4 ? max_width - 4 : 0;
+    while (best > 0 && width > safety_limit) {
+        do { best--; } while (best > 0 && ((unsigned char)text[best] & 0xC0) == 0x80);
+        while (best > 0 && (text[best - 1] == ' ' || text[best - 1] == '\t'))
+            best--;
+        memcpy(out, text, best);
+        memcpy(out + best, end_text, end_len + 1);
+        GetTextDimensions(font, out, &width, &height);
+    }
+    DrawText(font, x, y, clr, out);
+    free(out);
+}
+
+void DrawTextTruncateStock(u32 font, uint32_t x, uint32_t y, color_t clr, const char* text, uint32_t max_width, const char* end_text)
+{
     DrawText_(font, x, y, clr, text, max_width, end_text);
 }
 

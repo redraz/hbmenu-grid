@@ -58,5 +58,8 @@ void GetThemePathFromConfig(char* themePath, size_t size);
 void SetThemePathToConfig(const char* themePath);
 
 extern theme_t themeCurrent;
+extern int themeGridAuthorShift;
+extern int themeGridVersionShift;
+extern int themeGridWarningShift;
 
 extern ThemePreset themeGlobalPreset;

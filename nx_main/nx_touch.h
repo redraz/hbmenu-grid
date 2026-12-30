@@ -11,6 +11,9 @@ struct touchInfo_s {
     int initMenuXPos;
     int initMenuIndex;
     int lastSlideSpeed;
+    bool gridScrollGesture;
+    int gridStartTop;
+    int lastTouchY;
 };
 
 void touchInit(void);

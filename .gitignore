@@ -5,7 +5,7 @@
 test
 tahoma12.c
 tahoma24.c
-*.zip
+assets.zip
 build
 *.elf
 *.nso

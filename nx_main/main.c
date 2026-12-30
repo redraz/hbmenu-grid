@@ -365,11 +365,27 @@ bool menuUpdate(void) {
     else if (menu->nEntries > 0)
     {
         int move = 0;
-
+        MenuGrid grid;
+        if (menuGridGet(&grid)) {
+            int col = menu->curEntry % grid.cols;
+            int row = menu->curEntry / grid.cols;
+            int lastRow = (menu->nEntries - 1) / grid.cols;
+            if ((down & HidNpadButton_AnyLeft) && col > 0) move--;
+            if ((down & HidNpadButton_AnyRight) && col + 1 < grid.cols && menu->curEntry + 1 < menu->nEntries) move++;
+            if ((down & HidNpadButton_AnyUp) && row > 0) move-=grid.cols;
+            if ((down & HidNpadButton_AnyDown) && row < lastRow) move+=grid.cols;
+            if (down & HidNpadButton_ZL) move-=grid.cols*grid.rows;
+            if (down & HidNpadButton_ZR) move+=grid.cols*grid.rows;
+#ifndef __SWITCH2__
+            if ((down & HidNpadButton_L) && row > 0) { move-=grid.cols; menu->gridTop--; }
+#endif
+            if ((down & HidNpadButton_R) && row < lastRow) { move+=grid.cols; menu->gridTop++; }
+        } else {
         if (down & HidNpadButton_AnyLeft) move--;
         if (down & HidNpadButton_AnyRight) move++;
         if (down & (HidNpadButton_AnyDown | HidNpadButton_ZL)) move-=entries_count;
         if (down & (HidNpadButton_AnyUp | HidNpadButton_ZR)) move+=entries_count;
+        }
 
         int newEntry = menu->curEntry + move;
         if (newEntry < 0) newEntry = 0;

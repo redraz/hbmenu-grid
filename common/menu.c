@@ -29,6 +29,119 @@ char *menuGetRootPath(void) {
     return rootPath;
 }
 
+static bool previewLinePrefix(u32 font, const char *text, uint32_t max_width, size_t *out_length) {
+    size_t len = strlen(text);
+    size_t best = 0;
+    size_t last_space = 0;
+    size_t first_boundary = 0;
+    char tmp[1024];
+    for (size_t i = 1; i <= len; i++) {
+        if (i < len && ((unsigned char)text[i] & 0xC0) == 0x80)
+            continue;
+        if (!first_boundary)
+            first_boundary = i;
+        if (text[i - 1] == ' ')
+            last_space = i - 1;
+        memcpy(tmp, text, i);
+        tmp[i] = 0;
+        uint32_t width, height;
+        GetTextDimensions(font, tmp, &width, &height);
+        if (width <= max_width)
+            best = i;
+        else
+            break;
+    }
+
+    if (best == 0)
+        best = first_boundary ? first_boundary : 1;
+    if (last_space > 0 && last_space < best)
+        best = last_space;
+    *out_length = best;
+    return best < len;
+}
+
+static bool previewSplit(u32 font, const char *text, uint32_t max_width, size_t *out_first) {
+    uint32_t full_width, full_height;
+    GetTextDimensions(font, text, &full_width, &full_height);
+    size_t len = strlen(text);
+
+    if (full_width <= max_width) {
+        size_t last_space = 0;
+        size_t words = 0;
+        for (size_t i = 0; i < len; i++) {
+            if (text[i] == ' ') {
+                last_space = i;
+                words++;
+            }
+        }
+        if (words >= 2 && last_space > 0) {
+            *out_first = last_space;
+            return true;
+        }
+        return false;
+    }
+
+    uint32_t target = full_width * 45 / 100;
+    size_t nearest = 0;
+    uint32_t nearest_distance = UINT32_MAX;
+    char tmp[1024];
+    for (size_t i = 1; i < len; i++) {
+        if (text[i - 1] != ' ')
+            continue;
+        memcpy(tmp, text, i - 1);
+        tmp[i - 1] = 0;
+        uint32_t width, height;
+        GetTextDimensions(font, tmp, &width, &height);
+        if (width > max_width)
+            continue;
+        uint32_t distance = width > target ? width - target : target - width;
+        if (distance < nearest_distance) {
+            nearest_distance = distance;
+            nearest = i - 1;
+        }
+    }
+    if (nearest > 0) {
+        *out_first = nearest;
+        return true;
+    }
+
+    size_t fallback;
+    previewLinePrefix(font, text, max_width, &fallback);
+    *out_first = fallback;
+    return fallback < len;
+}
+
+static bool drawPreviewName(const ThemeLayoutObject *layoutobj, const char *text) {
+    uint32_t width, height;
+    GetTextDimensions(layoutobj->font, text, &width, &height);
+    size_t first_length = 0;
+    bool has_second = previewSplit(layoutobj->font, text, layoutobj->size[0], &first_length);
+    if (!has_second) {
+        DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, text);
+        return false;
+    }
+    char wrapped[1024];
+    memcpy(wrapped, text, first_length);
+    wrapped[first_length] = 0;
+
+    const char *second = text + first_length;
+    while (*second == ' ') second++;
+    uint32_t ellipsis_width, ellipsis_height;
+    GetTextDimensions(layoutobj->font, "...", &ellipsis_width, &ellipsis_height);
+    size_t second_length;
+    bool truncated = previewLinePrefix(layoutobj->font, second, layoutobj->size[0] - ellipsis_width, &second_length);
+    char second_line[1024];
+    memcpy(second_line, second, second_length);
+    second_line[second_length] = 0;
+    if (truncated)
+        strncat(second_line, "...", sizeof(second_line) - strlen(second_line) - 1);
+
+    snprintf(wrapped, sizeof(wrapped), "%.*s", (int)first_length, text);
+    DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, wrapped);
+    DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1] + 38, themeCurrent.textColor, second_line);
+    return true;
+}
+
 char *menuGetRootBasePath(void) {
     return rootPathBase;
 }
@@ -396,10 +509,10 @@ static void drawIcon(int x, int y, int width, int height, const uint8_t *image, 
 }
 #endif
 
-static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
+static void drawEntry(menuEntry_s* me, int off_x, int off_y, int is_active) {
     ThemeLayoutObject *layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
     int x, y;
-    int start_y = layoutobj->posStart[1];//*(n % 2);
+    int start_y = off_y;
     int end_y = start_y + layoutobj->size[1];
     int start_x = off_x;//(n / 2);
     int end_x = start_x + layoutobj->size[0];
@@ -431,6 +544,7 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
         border_start_y = start_y-5;
         border_end_y = end_y+5;
     }
+
     else {
         border_start_x = start_x-4;
         border_end_x = end_x+4;
@@ -574,7 +688,21 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
     snprintf(tmpstr, sizeof(tmpstr)-1, "%s%s%s", strptr, *strptr ? " " : "", me->name);
 
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListName];
-    DrawTextTruncate(layoutobj->font, start_x + layoutobj->posStart[0], start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, tmpstr, layoutobj->size[0], "...");
+    uint32_t tile_name_width = layoutobj->size[0];
+    MenuGrid grid;
+    bool grid_on = menuGridGet(&grid);
+    if (grid_on) {
+        uint32_t max_width = grid.width > (uint32_t)layoutobj->posStart[0] ?
+            grid.width - layoutobj->posStart[0] : tile_name_width;
+        if (max_width > tile_name_width) {
+            uint32_t room = max_width - tile_name_width;
+            tile_name_width += room < 16 ? room : 16;
+        }
+    }
+    if (grid_on)
+        DrawTextTruncate(layoutobj->font, start_x + layoutobj->posStart[0], start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, tmpstr, tile_name_width, "...");
+    else
+        DrawTextTruncateStock(layoutobj->font, start_x + layoutobj->posStart[0], start_y + layoutobj->posStart[1], themeCurrent.borderTextColor, tmpstr, tile_name_width, "...");
 
 #ifdef __SWITCH2__
     // After the tile's contents, whose corners it rounds.
@@ -584,14 +712,22 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
         highlightDrawFrame(start_x, start_y, end_x - start_x, end_y - start_y, themeCurrent.borderColor);
 #endif
 
+    bool preview_wrapped = false;
     if (is_active) {
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryName];
-        if (layoutobj->visible) DrawTextTruncate(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, tmpstr, layoutobj->size[0], "...");
+        if (layoutobj->visible) {
+            MenuGrid grid;
+            if (menuGridGet(&grid))
+                preview_wrapped = drawPreviewName(layoutobj, tmpstr);
+            else
+                DrawTextTruncateStock(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1],
+                                      themeCurrent.textColor, tmpstr, layoutobj->size[0], "...");
+        }
 
 #ifdef __SWITCH2__
         if (me->type == ENTRY_TYPE_PLUGIN) {
             layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryAuthor];
-            if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, pluginsStateText(me));
+            if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1] + (preview_wrapped ? themeGridAuthorShift : 0), themeCurrent.textColor, pluginsStateText(me));
         }
 #endif
 
@@ -599,20 +735,93 @@ static void drawEntry(menuEntry_s* me, int off_x, int is_active) {
             memset(tmpstr, 0, sizeof(tmpstr));
             snprintf(tmpstr, sizeof(tmpstr)-1, "%s: %s", textGetString(StrId_AppInfo_Author), me->author);
             layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryAuthor];
-            if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, tmpstr);
+            if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1] + (preview_wrapped ? themeGridAuthorShift : 0), themeCurrent.textColor, tmpstr);
 
             memset(tmpstr, 0, sizeof(tmpstr));
             snprintf(tmpstr, sizeof(tmpstr)-1, "%s: %s", textGetString(StrId_AppInfo_Version), me->version);
             layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryVersion];
-            if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.textColor, tmpstr);
+            if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1] + (preview_wrapped ? themeGridVersionShift : 0), themeCurrent.textColor, tmpstr);
 
             if (me->type != ENTRY_TYPE_THEME && me->abi_revision < NRO_ABI_CURRENT_REVISION) {
                 strptr = textGetString(StrId_RecompileWarning);
                 layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuActiveEntryRecompileWarning];
-                if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1], themeCurrent.attentionTextColor, strptr);
+                if (layoutobj->visible) DrawText(layoutobj->font, layoutobj->posStart[0], layoutobj->posStart[1] + (preview_wrapped ? themeGridWarningShift : 0), themeCurrent.attentionTextColor, strptr);
             }
         }
     }
+}
+
+static menuEntry_s* menuEntryAt(menu_s* menu, int index) {
+    menuEntry_s* entry = menu->firstEntry;
+    for (int i = 0; entry && i < index; i++)
+        entry = entry->next;
+    return entry;
+}
+
+bool menuGridGet(MenuGrid *grid) {
+    const ThemeLayoutObject *tiles = &themeCurrent.layoutObjects[ThemeLayoutId_MenuListTiles];
+    const ThemeLayoutObject *list = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
+    if (tiles->posEnd[0] < 1 || tiles->posEnd[1] < 2 ||
+        list->posEnd[0] <= 0 || list->posEnd[1] <= 0 ||
+        list->size[0] <= 0 || list->size[1] <= 0)
+        return false;
+
+    grid->cols = tiles->posEnd[0];
+    grid->rows = tiles->posEnd[1];
+    grid->x = list->posStart[0];
+    grid->y = list->posStart[1];
+    grid->stepX = list->posEnd[0];
+    grid->stepY = list->posEnd[1];
+    grid->width = list->size[0];
+    grid->height = list->size[1];
+    return true;
+}
+
+int menuGridHit(menu_s *menu, const MenuGrid *grid, int px, int py) {
+    if (px < grid->x || py < grid->y)
+        return -1;
+
+    int col = (px - grid->x) / grid->stepX;
+    int row = (py - grid->y) / grid->stepY;
+    if (col < 0 || col >= grid->cols || row < 0 || row >= grid->rows)
+        return -1;
+    if (px >= grid->x + col * grid->stepX + grid->width ||
+        py >= grid->y + row * grid->stepY + grid->height)
+        return -1;
+
+    int index = (menu->gridTop + row) * grid->cols + col;
+    return index < menu->nEntries ? index : -1;
+}
+
+static menuEntry_s* drawGrid(menu_s *menu, const MenuGrid *grid) {
+    int totalRows = (menu->nEntries + grid->cols - 1) / grid->cols;
+    int selectedRow = menu->curEntry / grid->cols;
+    if (selectedRow < menu->gridTop)
+        menu->gridTop = selectedRow;
+    if (selectedRow >= menu->gridTop + grid->rows)
+        menu->gridTop = selectedRow - grid->rows + 1;
+    if (menu->gridTop > totalRows - grid->rows)
+        menu->gridTop = totalRows - grid->rows;
+    if (menu->gridTop < 0)
+        menu->gridTop = 0;
+
+    menuEntry_s *active = NULL;
+    int visible = grid->cols * grid->rows;
+    for (int slot = 0; slot < visible; slot++) {
+        int index = menu->gridTop * grid->cols + slot;
+        if (index >= menu->nEntries)
+            break;
+        menuEntry_s *entry = menuEntryAt(menu, index);
+        if (!entry)
+            break;
+        int x = grid->x + (slot % grid->cols) * grid->stepX;
+        int y = grid->y + (slot / grid->cols) * grid->stepY;
+        bool selected = index == menu->curEntry;
+        drawEntry(entry, x, y, selected);
+        if (selected)
+            active = entry;
+    }
+    return active;
 }
 
 color_t frontWaveGradient[720];
@@ -1006,7 +1215,16 @@ void menuLoop(void) {
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_BackgroundImage];
     assetsDataEntry *data = NULL;
     assetsGetData(AssetId_background_image, &data);
-    if (layoutobj->visible && data) drawImage(layoutobj->posStart[0], layoutobj->posStart[1], data->imageSize[0], endy < data->imageSize[1] ? endy : data->imageSize[1], data->buffer, data->imageMode);
+    if (layoutobj->visible && data) {
+#ifdef __SWITCH2__
+        if (data->imageSize[0] > 1280 || data->imageSize[1] > 720)
+            drawImageScaled(layoutobj->posStart[0], layoutobj->posStart[1], 1280, 720,
+                            data->buffer, data->imageSize[0], data->imageSize[1], data->imageMode);
+        else
+#endif
+            drawImage(layoutobj->posStart[0], layoutobj->posStart[1], data->imageSize[0],
+                      endy < data->imageSize[1] ? endy : data->imageSize[1], data->buffer, data->imageMode);
+    }
 
     layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_BackWave];
     if (layoutobj->visible) drawWave(0, menuTimer, themeCurrent.backWaveColor, layoutobj->size[1], 0.0, 3.0);
@@ -1120,6 +1338,11 @@ void menuLoop(void) {
         int entries_count = layoutobj->posEnd[0];
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuList];
 
+        MenuGrid grid;
+        menuEntry_s *active_entry = NULL;
+        if (menuGridGet(&grid)) {
+            active_entry = drawGrid(menu, &grid);
+        } else {
         // Gentle Realign only when not manually moving
         bool hold_list = false;
 #ifdef __SWITCH2__
@@ -1158,8 +1381,6 @@ void menuLoop(void) {
             menu->curEntry = clamp(roundf(-((float) menu->xPos / layoutobj->posEnd[0])), 0, menu->nEntries - 1);
         }
 
-        menuEntry_s *active_entry = NULL;
-
         // Draw menu entries
         for (me = menu->firstEntry, i = 0; me; me = me->next, i ++) {
             int entry_start_x = layoutobj->posStart[0] + i * layoutobj->posEnd[0];
@@ -1177,7 +1398,8 @@ void menuLoop(void) {
             if (!is_active && entry_draw_x < -(layoutobj->posStart[0] + layoutobj->posEnd[0]))
                 continue;
 
-            drawEntry(me, entry_draw_x, is_active);
+            drawEntry(me, entry_draw_x, layoutobj->posStart[1], is_active);
+        }
         }
 
         layoutobj = &themeCurrent.layoutObjects[ThemeLayoutId_MenuTypeMsg];
