@@ -8,7 +8,7 @@ The default view is a list, the grid view is available only when using themes.
 Added support for 1080p backgrounds for themes.  
 Tested and work on Switch 1&2
 
-#### Switch 2 features
+### Switch 2 features
 
 - Vulkan GPU rendering
 - Vectorized icons
